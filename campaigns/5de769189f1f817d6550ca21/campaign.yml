@@ -1,0 +1,28 @@
+apiVersion: humanbased.ai/v1alpha1
+kind: Campaign
+campaign:
+  name: GitHub public demo
+  visibility: public
+  sensitivity: standard
+eligibility: {gates: [], kyc_tier: none, reputation: {}}
+budget_usd: 0
+rewards: {asset: USDC, cap: 0}
+workflow:
+  entry: gate
+  steps:
+    gate:
+      uses: access_gate@1.0
+      next: collect
+    collect:
+      human: source
+      ui: {template: demo/lines@1}
+      outputs:
+        text: {type: string}
+      next: unique
+    unique:
+      uses: demo/unique@1
+      inputs:
+        text: {from: collect.text}
+      outputs:
+        items: {type: array, items: {type: string}}
+      next: done

@@ -1,0 +1,13 @@
+schema:
+  title: Remove duplicate lines
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      title: One item per line
+      minLength: 1
+uiSchema:
+  text:
+    ui:widget: textarea
+    ui:options: {rows: 4}
