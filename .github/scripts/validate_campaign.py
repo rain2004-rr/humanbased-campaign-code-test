@@ -123,6 +123,12 @@ def graph(doc, gate, visibility):
     require(isinstance(meta, dict) and isinstance(meta.get("name"), str) and meta["name"].strip(),
             "campaign.yml 请填写 campaign.name。")
     require(meta.get("visibility") == visibility, "campaign.yml 的 campaign.visibility 与仓库可见性不符。")
+    rewards = doc.get("rewards", {})
+    require(isinstance(rewards, dict), "campaign.yml 请检查 rewards。")
+    if "cap" in rewards:
+        cap = rewards["cap"]
+        require(type(cap) in (int, float) and 1 <= cap <= 5,
+                "campaign.yml 的 rewards.cap 必须是 1 到 5 之间的数值。")
     rules = doc.get("eligibility")
     require(isinstance(rules, dict) and isinstance(rules.get("gates"), list)
             and isinstance(rules.get("kyc_tier"), str), "campaign.yml 请检查 eligibility。")
