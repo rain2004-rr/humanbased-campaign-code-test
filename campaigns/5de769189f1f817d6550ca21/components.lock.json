@@ -1,0 +1,13 @@
+{
+  "collect": {
+    "kind": "frontend",
+    "format": "yaml",
+    "title": "Enter lines",
+    "ref": "demo/lines@1"
+  },
+  "unique": {
+    "kind": "backend",
+    "title": "Remove duplicate lines",
+    "ref": "demo/unique@1"
+  }
+}

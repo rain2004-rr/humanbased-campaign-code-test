@@ -1,0 +1,14 @@
+schema:
+  title: 按行去重
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      title: 每行输入一条内容
+      minLength: 1
+uiSchema:
+  text:
+    ui:widget: textarea
+    ui:placeholder: 例如，分三行输入苹果、橙子、苹果
+    ui:options: {rows: 4}
