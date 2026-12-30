@@ -1,0 +1,57 @@
+name: Campaign CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Validate campaigns
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+
+      - name: Prepare the trusted validator
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          git show "$BASE:.github/scripts/validate_campaign.py" > "$RUNNER_TEMP/validate_campaign.py"
+          cd "$RUNNER_TEMP"
+          python3 -I -m venv campaign-ci
+          campaign-ci/bin/python -I -m pip --isolated install --only-binary=:all: --disable-pip-version-check PyYAML==6.0.3
+
+      - name: Validate the whole tree without running campaign code
+        shell: bash
+        env:
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            test -n "$BASE"
+            args+=(--base "$BASE")
+          fi
+          "$RUNNER_TEMP/campaign-ci/bin/python" -I "$RUNNER_TEMP/validate_campaign.py" \
+            --repository "$GITHUB_WORKSPACE" --visibility "$VISIBILITY" "${args[@]}"
+
+      - name: Archive the validated sources for this merge
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && hashFiles('campaigns/**/campaign.yml') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: campaigns-${{ github.sha }}
+          path: campaigns/
+          retention-days: 7
+          if-no-files-found: error
