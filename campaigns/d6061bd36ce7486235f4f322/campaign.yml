@@ -1,0 +1,54 @@
+apiVersion: humanbased.ai/v2
+kind: Campaign
+campaign:
+  name: 公开源码 · 反馈收集
+  version: 2
+  visibility: public
+steps:
+- key: access_gate
+  next:
+  - human_supply
+  label: Entry Gate
+  params:
+    required:
+      academy: []
+      agreements: []
+      warden_actions:
+      - campaign.join
+    spec_version: 1
+  nodeKey: access_gate
+  nodeVersion: '1.0'
+- key: human_supply
+  next:
+  - data_accept
+  label: Collect feedback
+  params:
+    max_total: 5
+    task_type: source
+    form_schema:
+      schema:
+        type: object
+        required:
+        - comment
+        properties:
+          comment:
+            type: string
+            title: 反馈内容
+            maxLength: 300
+    form_template_ref:
+      template_id: '20261230155801991465490001'
+    max_total_per_user: 1
+  template_ref:
+    template_id: '20261230155801991465490001'
+  nodeKey: human_supply
+  nodeVersion: '1.0'
+- key: data_accept
+  next: []
+  label: Accept feedback
+  params: {}
+  nodeKey: data_accept
+  nodeVersion: '1.0'
+files:
+  components/human_supply/app.js: daf1facefa4fb6c989bcb74fb8a763fed0d842aa975332a22a422d4c7d0d466d
+  components/human_supply/style.css: b8700520583ff8c7ec239a0f0cce46f1307942b003f805b5d8d19d4fac2c5f7b
+  components/human_supply/index.html: 937177391af00e8ca409b71f9a460381c9a2327b96a22162ecccb8d198538da6
