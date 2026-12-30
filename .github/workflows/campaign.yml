@@ -24,9 +24,18 @@ jobs:
       - name: Prepare the trusted validator
         shell: bash
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          BASE=$(git rev-parse --verify HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # The event's original base SHA can predate an update to main.
+            # Use the actual base of the exact synthetic merge under test.
+            [[ "$GITHUB_REF" == refs/pull/*/merge ]]
+            [[ "$(git rev-parse --verify HEAD^2)" == "$PR_HEAD" ]]
+            BASE=$(git rev-parse --verify HEAD^1)
+          fi
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
           git show "$BASE:.github/scripts/validate_campaign.py" > "$RUNNER_TEMP/validate_campaign.py"
           cd "$RUNNER_TEMP"
           python3 -I -m venv campaign-ci
@@ -36,7 +45,6 @@ jobs:
         shell: bash
         env:
           VISIBILITY: ${{ github.event.repository.visibility }}
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           args=()
