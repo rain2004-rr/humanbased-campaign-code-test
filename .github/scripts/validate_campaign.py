@@ -243,8 +243,126 @@ def check_code(name, text):
                 name + " 的 process 必须能接收一个位置参数。")
 
 
+class NativeInvalid(ValueError):
+    """Only fixed messages and validated source paths may appear in a CI annotation."""
+
+
+def validate_native(files, doc, visibility):
+    """Validate v2 after the trusted sources() and parse() enforce the shared repository policy."""
+    import hashlib
+    import re
+    import shutil
+    import subprocess
+    import warnings
+    from graphlib import CycleError, TopologicalSorter
+
+    def ensure(condition, message):
+        if not condition:
+            raise NativeInvalid(message)
+
+    ensure(doc.get("apiVersion") == "humanbased.ai/v2" and doc.get("kind") == "Campaign",
+           "campaign.yml 请检查 apiVersion 和 kind。")
+    meta = doc.get("campaign")
+    ensure(isinstance(meta, dict) and isinstance(meta.get("name"), str) and meta["name"].strip(),
+           "campaign.yml 请填写 campaign.name。")
+    ensure(visibility in ("public", "private") and meta.get("visibility") == visibility,
+           "campaign.visibility 与仓库可见性不符。")
+    ensure(type(meta.get("version")) is int and meta["version"] > 0, "campaign.version 必须是正整数。")
+    steps = doc.get("steps")
+    ensure(isinstance(steps, list) and steps, "campaign.yml 需要非空 steps 数组。")
+    keys = []
+    terminals = {"done", "stuck"}
+    for index, step in enumerate(steps):
+        ensure(isinstance(step, dict) and isinstance(step.get("params", {}), dict),
+               "步骤及其 params 必须是对象。")
+        for field in ("key", "nodeKey"):
+            ensure(isinstance(step.get(field), str) and re.fullmatch(r"[A-Za-z0-9_-]+", step[field]),
+                   "步骤 key 或 nodeKey 格式无效。")
+        ensure(step["key"] not in terminals, "步骤 key 不能与流程终点重名。")
+        ensure((step["nodeKey"] == "access_gate") == (index == 0), "唯一的 access_gate 必须是第一个步骤。")
+        keys.append(step["key"])
+    known = set(keys)
+    ensure(len(known) == len(keys), "步骤 key 不能重复。")
+
+    def target(action):
+        if isinstance(action, dict):
+            choices = [action[k] for k in ("to", "target", "goto") if k in action]
+            ensure(len(choices) == 1, "每条连线必须指定唯一目标。")
+            action = choices[0]
+        ensure(isinstance(action, str) and action != keys[0] and (action in known or action in terminals),
+               "连线指向未知步骤或返回 access_gate。")
+        return action
+
+    defaults, reachable = {}, {}
+    for index, step in enumerate(steps):
+        key = step["key"]
+        edges = step.get("next", keys[index + 1:index + 2])
+        ensure(isinstance(edges, list), "步骤 next 必须是数组。")
+        defaults[key] = {target(edge) for edge in edges} - terminals
+        reachable[key] = defaults[key].copy()
+        routes = step.get("routes", {})
+        ensure(isinstance(routes, dict) and isinstance(routes.get("cases", {}), dict),
+               "请检查 routes 与 routes.cases。")
+        actions = list(routes.get("cases", {}).values())
+        actions.extend(routes[k] for k in ("default", "onMaxLoops", "on_max_loops") if k in routes)
+        for action in actions:
+            if isinstance(action, dict) and action.get("onMaxLoops") not in (None, "next"):
+                reachable[key].add(target(action["onMaxLoops"]))
+            if action != "next":
+                reachable[key].add(target(action))
+        if step.get("onExhausted") is not None:
+            fallback = target(step["onExhausted"])
+            ensure(index > 0 and fallback in known and fallback != key, "请检查 onExhausted。")
+            reachable[key].add(fallback)
+        reachable[key] -= terminals
+
+    # A bounded rework route may return to an earlier step. Default next edges may not.
+    try:
+        TopologicalSorter(defaults).prepare()
+    except CycleError:
+        raise NativeInvalid("步骤 next 形成循环。") from None
+    seen, pending = set(), [keys[0]]
+    while pending:
+        key = pending.pop()
+        if key not in seen:
+            seen.add(key)
+            pending.extend(reachable[key] - seen)
+    ensure(seen == known, "存在无法从 access_gate 到达的步骤。")
+
+    listed = doc.get("files")
+    ensure(isinstance(listed, dict) and set(files) == {"campaign.yml", *listed},
+           "项目文件与 campaign.yml 中的 files 清单不一致。")
+    for name, digest in listed.items():
+        match = re.fullmatch(r"components/([A-Za-z0-9_-]+)/(index\.html|style\.css|app\.js|processor\.py)", name)
+        ensure(match and match[1] in known, "组件路径无效或未关联流程步骤。")
+        text = files[name]
+        ensure(hashlib.sha256(text.encode("utf-8")).hexdigest() == digest, name + " 的 SHA-256 与清单不符。")
+        if match[2] == "index.html":
+            ensure(text.strip(), name + " 表单页面为空。")
+        elif match[2] == "app.js":
+            node = shutil.which("node")
+            ensure(node, "检查环境缺少 Node.js。")
+            checked = subprocess.run([node, "--check", "--input-type=commonjs"], env={}, input=text.encode(),
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+            ensure(checked.returncode == 0, name + " JavaScript 语法错误。")
+        elif match[2] == "processor.py":
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    compile(text, "<processor>", "exec", dont_inherit=True)
+            except SyntaxError as error:
+                raise NativeInvalid(f"{name} 第 {error.lineno} 行 Python 语法错误。") from None
+
+
+
 def validate(root, visibility):
     files = sources(root)
+    doc = parse(files, MANIFEST)
+    if doc.get("apiVersion") == "humanbased.ai/v2":
+        try:
+            return validate_native(files, doc, visibility)
+        except NativeInvalid as issue:
+            raise Invalid(str(issue)) from None
     doc, gate, lock = (parse(files, path) for path in (MANIFEST, GATE, LOCK))
     steps = graph(doc, gate, visibility)
     expected = expected_files(steps, gate, lock)
