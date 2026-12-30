@@ -6,7 +6,7 @@ campaign:
   sensitivity: standard
 eligibility: {gates: [], kyc_tier: none, reputation: {}}
 budget_usd: 0
-rewards: {asset: USDC, cap: 0}
+rewards: {asset: USDC, cap: 1}
 workflow:
   entry: gate
   steps:
